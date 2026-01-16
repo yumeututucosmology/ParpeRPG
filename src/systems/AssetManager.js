@@ -10,21 +10,18 @@ export class AssetManager {
         this.maxAnisotropy = value;
     }
 
-    loadTexture(path) {
-        return new Promise((resolve, reject) => {
-            this.textureLoader.load(
-                path,
-                (texture) => {
-                    this._configureTexture(texture);
-                    resolve(texture);
-                },
-                undefined,
-                (err) => {
-                    console.error(`Failed to load texture: ${path}`, err);
-                    reject(err);
-                }
-            );
-        });
+    loadTexture(path, callback) {
+        return this.textureLoader.load(
+            path,
+            (texture) => {
+                this._configureTexture(texture);
+                if (callback) callback(texture);
+            },
+            undefined,
+            (err) => {
+                console.error(`Failed to load texture: ${path}`, err);
+            }
+        );
     }
 
     _configureTexture(texture) {

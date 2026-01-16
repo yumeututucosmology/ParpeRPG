@@ -5,12 +5,14 @@ import { SoundManager } from './systems/SoundManager.js';
 import { AssetManager } from './systems/AssetManager.js';
 import { DebugSystem } from './systems/DebugSystem.js';
 import { MenuSystem } from './systems/MenuSystem.js';
+import { ItemEntity } from './entities/ItemEntity.js';
 import { MessageSystem } from './systems/MessageSystem.js';
 import { World } from './world/World.js';
 import { Player } from './entities/Player.js';
 import { NPC } from './entities/NPC.js';
 import { Arrow } from './entities/Arrow.js';
 import { Switch } from './entities/Switch.js';
+import { GemBlock } from './entities/GemBlock.js';
 import * as THREE from 'three';
 
 /**
@@ -83,6 +85,10 @@ class Game {
         this.projectiles = []; // List of active projectiles (Arrows)
         this.activePlayerIndex = 0;
         this.player = this.players[0]; // 現在の操作キャラクター
+        this.gems = 0; // 所持宝石数
+
+        // Inventory (Max 10)
+        this.inventory = [];
 
         // 分離行動モード (Separated Action)
         this.isSeparated = false;
@@ -102,6 +108,24 @@ class Game {
         // NPC配置 (Signboard)
         this.npc = new NPC(this.renderSystem.scene, this.world, new THREE.Vector3(15, 0, 15), this.assetManager);
 
+        // アイテム管理
+        this.items = [];
+        const potion = new ItemEntity(
+            this.renderSystem.scene,
+            new THREE.Vector3(43, 0, 15), // Right of Blue Switch (40, 0, 15)
+            this.assetManager,
+            getAssetPath('assets/potion.png'),
+            'ポーション'
+        );
+        this.items.push(potion);
+
+        // Initialize UI Layout
+        this.updateUILayout();
+        window.addEventListener('resize', () => {
+            this.renderSystem.onResize();
+            this.updateUILayout();
+        });
+
         // Mob配置 (Character near Signboard)
         this.mob = new NPC(this.renderSystem.scene, this.world, new THREE.Vector3(12, 0, 15), this.assetManager, getAssetPath('assets/mob.png'));
 
@@ -109,6 +133,7 @@ class Game {
         // プレイヤーが乗り越えられない高さに設定
         this.world.addObstacle(15, 15, 3.0, 2.0, 20.0);
 
+        // Switches
         // Floor Switch (X=30, Z=15) - Red (Initial: Up/Wall)
         this.switch = new Switch(this.renderSystem.scene, new THREE.Vector3(30, 0, 15), this.soundManager, 0xff0000); // Red
         this.switchCollider = this.world.addObstacle(30, 15, 1.6, 1.6, 1.4, true); // isWall=true
@@ -118,12 +143,106 @@ class Game {
         this.blueSwitch.setPressed(true); // Initially pressed
         this.blueSwitchCollider = this.world.addObstacle(40, 15, 1.6, 1.6, 0.2, false); // isWall=false, Height 0.2
 
+        // GemBlock (X=-10, Z=15)
+        this.gemBlock = new GemBlock(this.renderSystem.scene, this.world, new THREE.Vector3(-10, 0, 15), this.soundManager);
+
+        // New Character (Left of GemBlock)
+        this.newChar = new NPC(
+            this.renderSystem.scene,
+            this.world,
+            new THREE.Vector3(-14, 0, 15),
+            this.assetManager,
+            getAssetPath('assets/witch.png'),
+            true // isStatic: true (Don't move)
+        );
+
         // タイマー・アニメーション関連
         this.clock = new THREE.Clock();
         this.cameraTransitionTimer = 0.0;
 
         // ループバインド
         this.animate = this.animate.bind(this);
+        this.handleItemUse = this.handleItemUse.bind(this);
+        this.handleShopBuy = this.handleShopBuy.bind(this);
+        this.handleShopClose = this.handleShopClose.bind(this);
+
+        // メニューシステムにアイテム使用コールバックを設定
+        this.menuSystem.onItemUse = this.handleItemUse;
+        this.menuSystem.onShopBuy = this.handleShopBuy;
+        this.menuSystem.onShopClose = this.handleShopClose;
+
+        this.hasPurchased = false;
+        this.inputSuppressionTimer = 0; // Prevent accidental input after menu close
+    }
+
+    /**
+     * ショップ購入処理
+     */
+    handleShopBuy(itemType, cost) {
+        if (this.inventory.length >= 10) {
+            this.messageSystem.show("もちものがいっぱいです (最大10個)");
+            this.soundManager.playSE('cancel');
+            return;
+        }
+
+        if (this.gems >= cost) {
+            this.gems -= cost;
+
+            // Push new independent item
+            const newItem = {
+                name: itemType === 'Potion' ? 'ポーション' : 'エーテル',
+                type: 'consumable',
+                effect: itemType, // 'Potion' or 'Ether'
+                description: itemType === 'Potion' ? 'HPを回復する' : 'MPを回復する'
+            };
+            this.inventory.push(newItem);
+
+            this.messageSystem.show(`${newItem.name}をかった！ (ジェム -${cost})`);
+            this.soundManager.playSE('gem');
+
+            this.hasPurchased = true; // Mark as purchased
+
+            console.log(`[Shop] Bought ${newItem.name}. Gems: ${this.gems}. Inventory: ${this.inventory.length}/10`);
+        } else {
+            this.messageSystem.show(`ジェムが足りないみたい... (${cost}個必要)`);
+            this.soundManager.playSE('cancel');
+        }
+    }
+
+    /**
+     * ショップ終了時処理
+     */
+    handleShopClose() {
+        if (this.hasPurchased) {
+            this.messageSystem.show("まいどありがとうございます");
+        } else {
+            this.messageSystem.show("また今度よろしくお願いします");
+        }
+    }
+
+    /**
+     * アイテム使用処理
+     */
+    handleItemUse(item) {
+        if (item.name === 'ポーション') {
+            // HP回復 (Max 10)
+            const oldHp = this.player.hp;
+            this.player.hp = Math.min(this.player.maxHp, this.player.hp + 10);
+            const healedAmount = this.player.hp - oldHp;
+
+            this.messageSystem.show(`ポーションを使った！ (HP +${healedAmount})`);
+            this.soundManager.playSE('select'); // FIXME: Add proper heal sound
+
+            // 消費 (Remove specific item)
+            // item passed here is the reference from menu loop
+            const idx = this.inventory.indexOf(item);
+            if (idx > -1) {
+                this.inventory.splice(idx, 1);
+            }
+
+            // ログ
+            console.log(`[Game] Used Potion. HP: ${oldHp} -> ${this.player.hp}`);
+        }
     }
 
     /**
@@ -133,12 +252,7 @@ class Game {
         this.animate();
         console.log("[Game] Started");
 
-        // アイテムデータの読み込み
-        this.assetManager.loadJSON('./data/items.json')
-            .then(data => {
-                console.log("[Game] Loaded Items Data:", data);
-                this.items = data;
-            });
+
 
         // サウンドコンテキストの再開（ブラウザの自動再生ポリシー対策）
         const resumeAudio = () => {
@@ -160,16 +274,33 @@ class Game {
         const rawDelta = this.clock.getDelta();
         const deltaTime = Math.min(rawDelta, 0.05); // 最大でも20FPS相当の進行に留める
 
+        // Update Suppression Timer
+        if (this.inputSuppressionTimer > 0) {
+            this.inputSuppressionTimer -= deltaTime;
+        }
+
         // 1. 入力更新
         this.handleInput();
+
+        // --- Idle HP Display Logic ---
+        this.updateIdleStatus();
 
         // メッセージ表示中はゲームロジックを停止
         if (this.messageSystem.isVisible) {
             this.messageSystem.update(deltaTime);
             // 誤操作防止のため、表示から少し時間が経ってから閉じる判定を行う
-            if (this.messageSystem.canClose() && this.inputManager.isJustPressed('A')) {
+            if (this.messageSystem.canClose() && (this.inputManager.isJustPressed('A') || this.inputManager.isJustPressed('B'))) {
+                const closedWithB = this.inputManager.isJustPressed('B');
+
                 this.messageSystem.hide();
-                this.soundManager.playSE('cancel');
+                if (!this.messageSystem.suppressCloseSound) {
+                    this.soundManager.playSE('cancel');
+                }
+
+                // If closed with B, suppress B to prevent attack/charge
+                if (closedWithB) {
+                    this.inputManager.suppressUntilRelease('B');
+                }
             }
             this.renderSystem.render();
             return;
@@ -177,17 +308,50 @@ class Game {
 
         // 2. メニュー処理
         const wasMenuVisible = this.menuSystem.isVisible;
+
+        // Pass stats to menu system
+        this.menuSystem.updateStatus(this.players, this.gems, this.inventory);
+
         this.menuSystem.handleInput(this.inputManager, deltaTime);
+
+        // Detect Menu Open triggers to force aim cancel
+        if (!wasMenuVisible && this.menuSystem.isVisible) {
+            this.players.forEach(p => {
+                if (p.cancelAim) p.cancelAim();
+            });
+        }
+
+        // Items Update
+        this.items = this.items.filter(item => {
+            if (!item.isCollected) {
+                item.update(deltaTime, this.renderSystem.camera);
+                // Pass menuSystem as messageSystem
+                item.checkInteraction(this.player, this.inputManager, this.menuSystem, this.soundManager, this.inventory);
+                return true;
+            }
+            return false;
+        });
 
         // メニューが開いている、または閉じた瞬間はゲームロジックを停止
         if (this.menuSystem.isVisible || wasMenuVisible) {
+
+            // Should we suppress input next frame?
+            // If it WAS visible but IS NOT visible now -> Just Closed.
+            if (wasMenuVisible && !this.menuSystem.isVisible) {
+                this.inputSuppressionTimer = 0.2; // Suppress input for 0.2s
+
+                // Also explicitly suppress 'B' (Attack/Aim) until release
+                // This prevents holding B to close menu from triggering aim immediately
+                this.inputManager.suppressUntilRelease('B');
+            }
+
             this.renderSystem.render();
             return;
         }
 
         // 3. ゲームロジック
         this.updateSeparationMode(deltaTime);
-        this.checkInteractions();
+        this.checkInteractions(deltaTime);
         this.updateEntities(deltaTime);
 
         // 4. カメラ & 描画関連
@@ -196,6 +360,7 @@ class Game {
 
         this.players.forEach(p => p.updateBillboard(this.renderSystem.camera));
         this.npc.update(this.renderSystem.camera, deltaTime);
+        if (this.newChar) this.newChar.update(this.renderSystem.camera, deltaTime);
         this.mob.update(this.renderSystem.camera, deltaTime);
         // --- Switch Logic (Seesaw) ---
         // Red activation -> Blue Release
@@ -293,7 +458,7 @@ class Game {
     /**
      * インタラクションとアクション判定
      */
-    checkInteractions() {
+    checkInteractions(deltaTime) {
         // 主人公切り替え (長押し成立時はconsumeされている... ではなくフラグで制御)
         if (this.inputManager.isJustReleased('Switch')) {
             // 長押しによるモード切替が行われた直後のリリースなら、切り替え処理を行わない
@@ -322,7 +487,7 @@ class Game {
             const dot = forward.dot(toPlayer);
 
             if (dot > 0.5) {
-                this.messageSystem.show("こんにちは");
+                this.messageSystem.show("弓の操作をできるようにしました\nアイテムを使えるようにしました\n商人を配置しました");
                 this.soundManager.playSE('select');
                 this.inputManager.consumeAction('A'); // ジャンプ暴発防止
             }
@@ -330,6 +495,39 @@ class Game {
 
         // Mobとのインタラクション判定
         this.mob.checkInteraction(this.player, this.inputManager, this.messageSystem, this.soundManager, this.isSeparated, this.activePlayerIndex);
+
+        // Witch Interaction (Shop)
+        if (this.newChar) {
+            const dist = this.player.position.distanceTo(this.newChar.mesh.position);
+            if (dist < 3.0 && this.inputManager.isJustPressed('A')) {
+                // Shop Open
+                this.newChar.lookAt(this.player.position);
+                this.messageSystem.show("いらっしゃいませ！何をかいますか？", () => {
+                    // Open Shop Menu after message is closed
+                    this.hasPurchased = false; // Reset purchase flag
+                    this.menuSystem.changeState('shop');
+                    if (!this.menuSystem.isVisible) {
+                        this.menuSystem.toggle();
+                    }
+                }, { suppressCloseSound: true });
+                this.soundManager.playSE('select');
+
+                this.inputManager.consumeAction('A');
+            }
+        }
+
+        // GemBlock Update & Interaction
+        if (this.gemBlock) {
+            this.gemBlock.update(deltaTime, this.player);
+            this.gemBlock.checkProjectileCollision(this.projectiles);
+
+            // 報酬付与 (跳ねていて、まだ報酬を渡していない場合)
+            if (this.gemBlock.isBouncing && !this.gemBlock.rewardGiven) {
+                this.gems++;
+                this.gemBlock.rewardGiven = true; // 今回のバウンスでの報酬付与完了
+                console.log(`Gem Get! Total: ${this.gems}`);
+            }
+        }
     }
 
     /**
@@ -339,7 +537,8 @@ class Game {
         // プレイヤー更新（リーダーは入力あり、フォロワーは自動追従）
         this.players.forEach((p, index) => {
             if (index === this.activePlayerIndex) {
-                p.update(deltaTime, this.renderSystem.camera, true);
+                const canControl = this.inputSuppressionTimer <= 0;
+                p.update(deltaTime, this.renderSystem.camera, canControl);
             } else {
                 if (!this.isSeparated) {
                     p.follow(this.player, deltaTime);
@@ -356,16 +555,11 @@ class Game {
             if (!p.isActive) {
                 // Remove if needed (or if simple removal logic is in update, just splice)
                 // Arrow marks itself inactive on hit.
-                // We should splice it out if it is done.
-                // For now, let's keep it until it disposes itself? 
-                // Arrow.js disposes mesh in dispose().
+                // We can keep it for a while? Arrow.js removes mesh after 3s.
+                // So we check if mesh is still in scene?
                 if (!p.mesh.parent) { // If removed from scene
                     this.projectiles.splice(i, 1);
                 }
-                // Or we can verify logic:
-                // Arrow.js sets isActive=false on hit.
-                // We can keep it for a while? Arrow.js removes mesh after 3s.
-                // So we check if mesh is still in scene?
             }
         }
     }
@@ -444,6 +638,74 @@ class Game {
         }
         this.projectiles.push(arrow);
     }
+
+    /**
+     * Updates idle status overlay visibility and values.
+     */
+    updateIdleStatus() {
+        const idleTime = performance.now() - this.inputManager.lastInputTime;
+        const statusOverlay = document.getElementById('status-overlay');
+        if (!statusOverlay) return;
+
+        if (idleTime > 3000) {
+            statusOverlay.classList.remove('hidden');
+
+            const updateStat = (id, val) => {
+                const el = document.getElementById(id);
+                if (el) el.innerText = Math.floor(val);
+            };
+
+            const p1 = this.players[0];
+            const p2 = this.players[1];
+
+            if (p1) {
+                updateStat('hp-val-akane', p1.hp);
+                updateStat('hp-max-akane', p1.maxHp);
+                updateStat('mp-val-akane', p1.mp);
+                updateStat('mp-max-akane', p1.maxMp);
+            }
+            if (p2) {
+                updateStat('hp-val-reiko', p2.hp);
+                updateStat('hp-max-reiko', p2.maxHp);
+                updateStat('mp-val-reiko', p2.mp);
+                updateStat('mp-max-reiko', p2.maxMp);
+            }
+            updateStat('gem-count', this.gems);
+        } else {
+            statusOverlay.classList.add('hidden');
+        }
+    }
+    /**
+     * Update UI layout to match game canvas
+     */
+    updateUILayout() {
+        const uiContainer = document.getElementById('ui-container');
+        if (uiContainer) {
+            const aspect = 16 / 9;
+            const windowAspect = window.innerWidth / window.innerHeight;
+            let width, height, left, top, scale;
+
+            if (windowAspect > aspect) {
+                // Window is wider (Pillarbox)
+                height = window.innerHeight;
+                width = height * aspect;
+                scale = height / 1080;
+                top = 0;
+                left = (window.innerWidth - width) / 2;
+            } else {
+                // Window is taller (Letterbox)
+                width = window.innerWidth;
+                height = width / aspect;
+                scale = width / 1920;
+                left = 0;
+                top = (window.innerHeight - height) / 2;
+            }
+
+            uiContainer.style.transform = `scale(${scale})`;
+            uiContainer.style.left = `${left}px`;
+            uiContainer.style.top = `${top}px`;
+        }
+    }
 }
 
 // エントリーポイント
@@ -462,3 +724,4 @@ window.onerror = function (msg, url, line, col, error) {
     document.body.innerHTML += `<div style="position:fixed;bottom:0;left:0;background:darkred;color:white;padding:10px;z-index:9999;">Global Error: ${msg} <br> ${url}:${line}:${col}</div>`;
     return false;
 };
+// HMR Trigger

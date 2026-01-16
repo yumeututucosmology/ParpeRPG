@@ -7,7 +7,11 @@ export class MenuSystem {
         // 現在のメニュー状態 ('top', 'sound', 'graphics', etc.)
         this.currentState = 'top';
         this.selectedIndex = 0;
+        this.selectedIndex = 0;
         this.sliderHoldTimer = 0;
+
+        // Status Data for display
+        this.statusData = null;
 
         // リサイズハンドラをバインド
         this.updateLayout = this.updateLayout.bind(this);
@@ -15,7 +19,7 @@ export class MenuSystem {
 
         // 解像度設定モード
         this.resModes = ['native', 'fhd', 'hd', 'sd'];
-        this.resLabels = { 'native': 'Native', 'fhd': 'FHD (1080p)', 'hd': 'HD (720p)', 'sd': 'SD (480p)' };
+        this.resLabels = { 'native': 'ネイティブ', 'fhd': 'FHD (1080p)', 'hd': 'HD (720p)', 'sd': 'SD (480p)' };
 
         // ウィンドウモード（ローカルストレージ設定読み込み）
         this.windowMode = localStorage.getItem('paperrpg_window_mode') || 'windowed';
@@ -23,20 +27,63 @@ export class MenuSystem {
         // キーバインド待機状態
         this.bindingAction = null;
 
+        // Shop Callback
+        this.onShopBuy = null;
+
         // --- メニュー構成定義 ---
         this.menus = {
-            'top': {
-                title: 'MENU',
+            'shop': {
+                title: 'ショップ',
                 items: [
-                    { label: 'Sound', action: () => this.changeState('sound') },
-                    { label: 'Graphics', action: () => this.changeState('graphics') },
-                    { label: 'Key Config', action: () => this.changeState('key_config') },
-                    { label: 'Title', action: () => console.log('Title: 未実装') },
-                    { label: 'Close', action: () => this.toggle(), suppressSelectSound: true }
+                    {
+                        label: 'ポーション (1ジェム)',
+                        action: () => {
+                            if (this.onShopBuy) this.onShopBuy('Potion', 1);
+                        }
+                    },
+                    {
+                        label: 'エーテル (2ジェム)',
+                        action: () => {
+                            if (this.onShopBuy) this.onShopBuy('Ether', 2);
+                        }
+                    },
+                    {
+                        label: '閉じる',
+                        action: () => {
+                            this.toggle();
+                            if (this.soundManager) this.soundManager.playSE('cancel');
+                            if (this.onShopClose) this.onShopClose();
+                        },
+                        suppressSelectSound: true
+                    }
+                ]
+            },
+            'top': {
+                title: 'メニュー',
+                items: [
+                    { label: 'サウンド', action: () => this.changeState('sound') },
+                    { label: 'グラフィック', action: () => this.changeState('graphics') },
+                    { label: 'キー設定', action: () => this.changeState('key_config') },
+                    { label: 'タイトル', action: () => console.log('Title: 未実装') },
+                    { label: '閉じる', action: () => this.toggle(), suppressSelectSound: true }
+                ]
+            },
+            'status': {
+                title: 'ステータス',
+                items: [
+                    { label: 'アイテム', action: () => this.changeState('item_list') },
+                    { label: 'バッジ', action: () => console.log('Badge: Not implemented') },
+                    { label: '閉じる', action: () => this.toggle(), suppressSelectSound: true }
+                ]
+            },
+            'item_list': {
+                title: 'アイテムリスト',
+                items: [
+                    // Dynamic
                 ]
             },
             'key_config': {
-                title: 'KEY CONFIG',
+                title: 'キーコンフィグ',
                 items: [
                     // Actions to configure
                     { actionName: 'Up', label: 'Up', buttonClass: 'dpad-btn dpad-up' },
@@ -51,7 +98,7 @@ export class MenuSystem {
                     { actionName: 'Select', label: 'Select (Menu)', buttonClass: 'btn btn-pill btn-select' },
                     // Reset and Back need special handling or distinct buttons
                     {
-                        label: 'RESET',
+                        label: 'リセット',
                         action: (inputManager) => {
                             if (inputManager) {
                                 inputManager.resetToDefault();
@@ -61,7 +108,7 @@ export class MenuSystem {
                         buttonClass: 'btn btn-pill btn-start' // Map Reset to Start for now? Or render separately
                     },
                     {
-                        label: 'BACK',
+                        label: '戻る',
                         action: () => {
                             if (this.soundManager) this.soundManager.playSE('cancel');
                             this.changeState('top');
@@ -72,13 +119,13 @@ export class MenuSystem {
                 ]
             },
             'sound': {
-                title: 'SOUND CONFIG',
+                title: 'サウンド設定',
                 items: [
-                    { label: 'Master', type: 'slider', param: 'master' },
-                    { label: 'SE', type: 'slider', param: 'se' },
+                    { label: 'マスター', type: 'slider', param: 'master' },
+                    { label: '効果音', type: 'slider', param: 'se' },
                     { label: 'BGM', type: 'slider', param: 'bgm' },
                     {
-                        label: 'Back',
+                        label: '戻る',
                         action: () => {
                             if (this.soundManager) this.soundManager.playSE('cancel');
                             this.changeState('top');
@@ -88,10 +135,10 @@ export class MenuSystem {
                 ]
             },
             'graphics': {
-                title: 'GRAPHICS',
+                title: 'グラフィック設定',
                 items: [
                     {
-                        label: 'Resolution',
+                        label: '解像度',
                         action: () => {
                             if (!this.renderSystem) return;
                             const currentMode = this.renderSystem.resolutionMode;
@@ -102,13 +149,13 @@ export class MenuSystem {
                             this.render(); // ラベル更新のために再描画
                         },
                         dynamicLabel: () => {
-                            if (!this.renderSystem) return 'Resolution: ???';
+                            if (!this.renderSystem) return '解像度: ???';
                             const mode = this.renderSystem.resolutionMode;
-                            return `Resolution: ${this.resLabels[mode]}`;
+                            return `解像度: ${this.resLabels[mode]}`;
                         }
                     },
                     {
-                        label: 'Shadows',
+                        label: '影',
                         action: () => {
                             if (!this.renderSystem) return;
                             const current = this.renderSystem.shadowsEnabled;
@@ -116,12 +163,12 @@ export class MenuSystem {
                             this.render();
                         },
                         dynamicLabel: () => {
-                            if (!this.renderSystem) return 'Shadows: ???';
-                            return `Shadows: ${this.renderSystem.shadowsEnabled ? 'ON' : 'OFF'}`;
+                            if (!this.renderSystem) return '影: ???';
+                            return `影: ${this.renderSystem.shadowsEnabled ? 'あり' : 'なし'}`;
                         }
                     },
                     {
-                        label: 'Window Mode',
+                        label: '画面モード',
                         action: () => {
                             this.windowMode = this.windowMode === 'windowed' ? 'fullscreen' : 'windowed';
                             localStorage.setItem('paperrpg_window_mode', this.windowMode);
@@ -129,11 +176,11 @@ export class MenuSystem {
                             this.render();
                         },
                         dynamicLabel: () => {
-                            return `Window Mode: ${this.windowMode === 'fullscreen' ? 'Fullscreen' : 'Windowed'}`;
+                            return `画面モード: ${this.windowMode === 'fullscreen' ? 'フルスクリーン' : 'ウィンドウ'}`;
                         }
                     },
                     {
-                        label: 'Back',
+                        label: '戻る',
                         action: () => {
                             if (this.soundManager) this.soundManager.playSE('cancel');
                             this.changeState('top');
@@ -146,6 +193,7 @@ export class MenuSystem {
         };
 
         this.initUI();
+        this.initMiniStatus();
     }
 
     /**
@@ -237,6 +285,14 @@ export class MenuSystem {
                 text-align: center;
                 display: none;
             }
+            .menu-window.large-menu {
+                width: 90%;
+                height: 90%;
+                max-width: none;
+                justify-content: flex-start;
+                padding-top: 50px;
+                box-sizing: border-box;
+            }
         `;
 
         document.head.appendChild(style);
@@ -249,12 +305,23 @@ export class MenuSystem {
         // 再起動警告メッセージ
         this.restartMessage = document.createElement('div');
         this.restartMessage.className = 'restart-warning';
-        this.restartMessage.innerText = "⚠ Restart Required to Apply Changes ⚠";
+        this.restartMessage.innerText = "⚠ 変更を適用するには再起動が必要です ⚠";
         this.menuBox.appendChild(this.restartMessage);
 
         document.body.appendChild(this.container);
         this.updateLayout(); // 初期サイジング
         this.render();
+    }
+
+    /**
+     * Update status data for display
+     */
+    updateStatus(players, gems, inventory) {
+        this.statusData = { players, gems, inventory };
+        // Refreshes only if visible to save performance, though render checks visible internally mostly
+        if (this.isVisible && (this.currentState === 'status' || this.currentState === 'item_list')) {
+            this.render();
+        }
     }
 
     /**
@@ -275,10 +342,18 @@ export class MenuSystem {
 
             // 高さ基準のスケーリング (基準: 1080p)
             if (this.menuBox) {
-                const baseHeight = 1080;
-                let scale = height / baseHeight;
-                // 必要ならスケールの最小/最大制限をここで入れる
-                this.menuBox.style.transform = `scale(${scale})`;
+                if (this.currentState === 'status') {
+                    // Start Menu (Status) uses 90% via CSS, no transform scaling needed (or scale=1)
+                    this.menuBox.style.transform = 'none';
+                    this.menuBox.style.width = '90%';
+                    this.menuBox.style.height = '90%';
+                } else {
+                    const baseHeight = 1080;
+                    let scale = height / baseHeight;
+                    this.menuBox.style.transform = `scale(${scale})`;
+                    this.menuBox.style.width = 'auto'; // Reset width
+                    this.menuBox.style.height = 'auto'; // Reset height
+                }
             }
         }
     }
@@ -303,7 +378,11 @@ export class MenuSystem {
         this.container.style.display = this.isVisible ? 'flex' : 'none';
 
         if (this.isVisible) {
-            this.changeState('top'); // 開くときは常にトップから
+            // If opening, state is already set by caller usually, but toggle() defaults?
+            // changeState logic handles setting currentState.
+            // If toggle is called without setting state, we might need default.
+            // But now we set state before toggle in handleInput.
+            // Only toggle() called from 'Close' item needs care.
             this.hideRestartMessage();
             if (this.soundManager) this.soundManager.playSE('menu_open');
         } else {
@@ -321,13 +400,69 @@ export class MenuSystem {
      * 描画処理（DOM更新）
      */
     render(inputManager) {
+        if (!this.menuBox) return;
+
+        // Toggle large-menu class for status screen or item list
+        if (this.currentState === 'status' || this.currentState === 'item_list') {
+            this.menuBox.classList.add('large-menu');
+        } else {
+            this.menuBox.classList.remove('large-menu');
+        }
+
+        // Ensure layout is updated (scale reset might be needed)
+        this.updateLayout();
+
+        // Dynamic Item List Generation
+        if (this.currentState === 'item_list' && this.statusData && this.statusData.inventory) {
+            const listItems = this.statusData.inventory.map((item, index) => ({
+                label: `${item.name}`,
+                action: () => {
+                    if (this.onItemUse) {
+                        this.onItemUse(item);
+                    }
+                    if (this.soundManager) this.soundManager.playSE('select');
+                }
+            }));
+
+            this.menus['item_list'].items = [
+                ...listItems,
+                { label: '戻る', action: () => this.changeState('status'), suppressSelectSound: true }
+            ];
+
+            // Generate empty slots if needed to reach max 10?
+            // "Confirm items... max 10" implies seeing capacity maybe?
+            // For now list is fine.
+        }
+
         const menuData = this.menus[this.currentState];
         if (!menuData) return;
 
         // Use supplied inputManager or fallback to instance property
+        // Use supplied inputManager or fallback to instance property
         const mgr = inputManager || this.inputManager;
 
-        let html = `<div class="menu-title">${menuData.title}</div>`;
+        // --- Status Display (Status Menu only) ---
+        let statusHtml = '';
+        if (this.currentState === 'status' && this.statusData) {
+            const { players, gems } = this.statusData;
+            statusHtml = `
+            <div style="width:100%; margin-bottom:15px; background:rgba(255,255,255,0.6); padding:10px; border-radius:8px; display:flex; justify-content:space-around; align-items:center; font-size:16px;">
+                ${players.map((p, i) => `
+                    <div style="text-align:center;">
+                        <div style="font-weight:bold; color:${i === 0 ? '#e74c3c' : '#3498db'};">${i === 0 ? 'Akane' : 'Reiko'}</div>
+                        <div style="margin-top:2px;">HP: ${Math.floor(p.hp)}/${p.maxHp}</div>
+                        <div>MP: ${Math.floor(p.mp)}/${p.maxMp}</div>
+                    </div>
+                `).join('')}
+                <div style="text-align:center;">
+                   <div style="font-weight:bold; color:#9b59b6;">Gems</div>
+                   <div style="margin-top:2px;">💎 × ${gems}</div>
+                </div>
+            </div>
+            `;
+        }
+
+        let html = `<div class="menu-title">${menuData.title}</div>${statusHtml}`;
 
         menuData.items.forEach((item, index) => {
             const isSelected = index === this.selectedIndex;
@@ -393,6 +528,10 @@ export class MenuSystem {
         if (!this.isVisible) {
             // メニューを開く
             if (inputManager.isJustPressed('Select')) {
+                this.changeState('top');
+                this.toggle();
+            } else if (inputManager.isJustPressed('Start')) {
+                this.changeState('status');
                 this.toggle();
             }
             return;
@@ -437,8 +576,15 @@ export class MenuSystem {
 
         // --- メニュー操作 ---
 
-        // 閉じる（Selectボタン）または トップでのBボタン（閉じる）
-        if (inputManager.isJustPressed('Select') || (inputManager.isJustPressed('B') && this.currentState === 'top')) {
+        // 閉じる（Select or Startボタン）または Top/StatusでのBボタン（閉じる）
+        if (inputManager.isJustPressed('Select') || inputManager.isJustPressed('Start') ||
+            (inputManager.isJustPressed('B') && (this.currentState === 'top' || this.currentState === 'status' || this.currentState === 'shop'))) {
+
+            // Special handling for Shop closing
+            if (this.currentState === 'shop' && this.onShopClose) {
+                this.onShopClose();
+            }
+
             this.toggle();
             return;
         }
@@ -446,7 +592,14 @@ export class MenuSystem {
         // 戻る（サブメニューでのBボタン）
         if (inputManager.isJustPressed('B') && this.currentState !== 'top') {
             if (this.soundManager) this.soundManager.playSE('cancel');
-            this.changeState('top');
+
+            if (this.currentState === 'status') {
+                this.toggle();
+            } else if (this.currentState === 'item_list') {
+                this.changeState('status');
+            } else {
+                this.changeState('top');
+            }
             return;
         }
 
@@ -528,6 +681,117 @@ export class MenuSystem {
                     currentItem.action(inputManager); // Pass inputManager for reset action
                 }
             }
+        }
+    }
+    /**
+     * Show a temporary message on screen
+     */
+    show(text) {
+        if (!this.container) return;
+
+        const msgDiv = document.createElement('div');
+        msgDiv.innerText = text;
+        msgDiv.style.position = 'absolute';
+        msgDiv.style.top = '15%';
+        msgDiv.style.left = '50%';
+        msgDiv.style.transform = 'translateX(-50%)';
+        msgDiv.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+        msgDiv.style.color = '#fff';
+        msgDiv.style.padding = '12px 24px';
+        msgDiv.style.borderRadius = '8px';
+        msgDiv.style.fontSize = '20px';
+        msgDiv.style.zIndex = '3000';
+        msgDiv.style.pointerEvents = 'none';
+
+        // CSS Animation for fade out
+        msgDiv.animate([
+            { opacity: 0, transform: 'translateX(-50%) scale(0.8)' },
+            { opacity: 1, transform: 'translateX(-50%) scale(1.0)', offset: 0.1 },
+            { opacity: 1, transform: 'translateX(-50%) scale(1.0)', offset: 0.8 },
+            { opacity: 0, transform: 'translateX(-50%) translateY(-20px)' }
+        ], {
+            duration: 2000,
+            fill: 'forwards'
+        });
+
+        this.container.appendChild(msgDiv);
+
+        setTimeout(() => {
+            if (msgDiv.parentNode) {
+                msgDiv.parentNode.removeChild(msgDiv);
+            }
+        }, 2000);
+    }
+
+    // --- Mini Status HUD ---
+
+    initMiniStatus() {
+        console.log("[MenuSystem] Initializing MiniStatus HUD (Top-Right)");
+        this.miniStatus = document.createElement('div');
+        Object.assign(this.miniStatus.style, {
+            position: 'absolute',
+            top: '20px',    // Explicitly set Top
+            right: '20px',  // Right side
+            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            color: 'white',
+            padding: '10px 15px',
+            borderRadius: '8px',
+            fontFamily: "'M PLUS Rounded 1c', sans-serif",
+            fontSize: '14px',
+            pointerEvents: 'none',
+            opacity: '0',
+            transition: 'opacity 0.5s',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '5px',
+            zIndex: '1500',
+            minWidth: '150px'
+        });
+
+        this.container.appendChild(this.miniStatus);
+
+        this.HUDTimer = 0;
+        this.isHUDVisible = false;
+    }
+
+    showMiniStatus(duration = 3.0) {
+        // Enforce position on show to fix potential hot-reload persistence issues
+        this.miniStatus.style.top = '20px';
+        this.miniStatus.style.bottom = '';
+
+        this.isHUDVisible = true;
+        this.HUDTimer = duration;
+        this.miniStatus.style.opacity = '1';
+    }
+
+    updateMiniStatus(deltaTime, players, gems, activeIndex) {
+        if (this.HUDTimer > 0) {
+            this.HUDTimer -= deltaTime;
+            if (this.HUDTimer <= 0) {
+                this.isHUDVisible = false;
+                this.miniStatus.style.opacity = '0';
+            }
+        }
+
+        // Always update content if opacity > 0 (or just always for simplicity)
+        // Optimization: only update DOM if values changed? For now, simple rewrite is fine for HUD.
+        if (this.isHUDVisible || parseFloat(this.miniStatus.style.opacity) > 0) {
+            const p = players[activeIndex];
+            if (!p) return;
+
+            // Simplified display: Active Player HP/MP + Gems
+            // Can extend to show Party if needed
+            this.miniStatus.innerHTML = `
+                <div style="font-weight:bold; color:#f1c40f; margin-bottom:3px;">
+                    💎 ${gems}
+                </div>
+                <div>
+                    <span style="color:#e74c3c;">HP</span> ${Math.floor(p.hp)} / ${p.maxHp}
+                </div>
+                <div>
+                    <span style="color:#3498db;">MP</span> ${Math.floor(p.mp)} / ${p.maxMp}
+                </div>
+            `;
         }
     }
 }

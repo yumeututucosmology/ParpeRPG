@@ -46,6 +46,9 @@ export class Arrow {
             return;
         }
 
+        // Store previous position
+        const prevPos = this.mesh.position.clone();
+
         // Move
         const moveStep = this.velocity.clone().multiplyScalar(dt);
         this.mesh.position.add(moveStep);
@@ -56,7 +59,16 @@ export class Arrow {
         // Check Ground Collision
         const groundHeight = this.world.getGroundHeight(this.mesh.position.x, this.mesh.position.z);
         if (this.mesh.position.y <= groundHeight) {
-            this.mesh.position.y = groundHeight;
+
+            // Check for Wall Hit (ground height > previous Y)
+            if (groundHeight > prevPos.y) {
+                // Hit Wall - Stay at previous position
+                this.mesh.position.copy(prevPos);
+            } else {
+                // Hit Floor - Snap to ground
+                this.mesh.position.y = groundHeight;
+            }
+
             this.isActive = false;
 
             // "Stick" in the ground

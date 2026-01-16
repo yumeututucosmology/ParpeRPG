@@ -67,5 +67,15 @@ export const SoundLibrary = {
         pitchVariance: { min: 1.0, max: 1.4 },
         volumeMultiplier: 1.5,
         duration: 0.2
+    },
+
+    // Gem Get: Shiny high-pitch sine (Coin-like / Cha-ching)
+    gem: {
+        type: 'oscillator',
+        oscType: 'triangle', // More harmonics for "shiny" feel
+        freq: { start: 1500, end: 3500, duration: 0.15 }, // Rapid rise typical of coin/pickup sounds
+        gain: { attack: 0.01, decay: 0.5 },
+        volumeMultiplier: 0.6,
+        duration: 0.5
     }
 };

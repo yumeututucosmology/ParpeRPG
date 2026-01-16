@@ -93,7 +93,27 @@ export class Switch {
                 if (dist < 2.0) {
                     steppedOn = true;
                     console.log("Switch activated by Arrow!");
-                    proj.velocity.set(0, 5, 0); // Bounce up slightly?
+                    console.log("Switch activated by Arrow!");
+
+                    // Stop the arrow and "stick" it
+                    proj.velocity.set(0, 0, 0);
+                    proj.isActive = false;
+
+                    // Align depth to center of switch to look nice
+                    proj.mesh.position.z = this.container.position.z;
+                    // Adjust height to look like it hit the button
+                    proj.mesh.position.y = this.container.position.y + 0.5;
+
+                    // Despawn after a few seconds (Arrow.js handles this via isActive=false check? No, Arrow.js doesn't auto dispose if inactive not by ground)
+                    // We need to manually trigger dispose or ensure Arrow cleanup handles it.
+                    // Arrow.js has `if (!this.isActive) return;` in update.
+                    // But it doesn't auto-dispose if we just set isActive=false here without ground collision logic.
+                    // We should add a timeout here or rely on Arrow to handle stuck state.
+                    // Let's manually dispose it after 3s to match ground behavior.
+                    setTimeout(() => {
+                        proj.dispose();
+                    }, 3000);
+
                     break;
                 }
             }

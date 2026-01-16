@@ -1,18 +1,19 @@
-import { resolve } from 'path';
 import { defineConfig } from 'vite';
 
-// https://vitejs.dev/config/
 export default defineConfig({
-    base: '/RPG/', // GitHub Pages repository name
+    base: '/ParpeRPG/',
+    server: {
+        port: 5174,
+        fs: {
+            allow: ['..']
+        }
+    },
     build: {
+        outDir: 'dist',
         rollupOptions: {
             input: {
-                main: resolve(__dirname, 'index.html'),
-                game: resolve(__dirname, 'game.html'),
-            },
-        },
-    },
-    server: {
-        open: false,
-    },
+                main: 'index.html'
+            }
+        }
+    }
 });

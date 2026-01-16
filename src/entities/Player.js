@@ -19,6 +19,17 @@ export class Player {
         this.weaponType = weaponType; // 'sword' or 'bow'
         this.onShoot = onShoot;
         this.canAttack = (weaponType !== 'none');
+        this.maxHp = 10;
+        this.hp = this.maxHp;
+        this.maxMp = 10;
+        this.mp = this.maxMp;
+
+        // Constants (Moved to properties)
+        this.BASE_FORCE = 16.0;
+        this.UP_FORCE_BASE = 10.0;
+        this.AIM_SENSITIVITY = 1.5;
+        this.AIM_SCALE = 10.0;
+        this.AIM_LIMIT = 1.6;
 
         // --- プレイヤーコンテナの初期化 ---
         // 3D空間上の論理的な足元位置を表すコンテナ
@@ -108,6 +119,10 @@ export class Player {
         this.autoRespawnTimer = 0;       // 計測用タイマー
         this.AUTO_RESPAWN_DELAY = 3.0;   // リスポーンまでの猶予時間
 
+        // 落下リスポーン用
+        this.lastSafePosition = this.position.clone();
+        this.fallThreshold = -10.0; // この高さより落ちたらリスポーン
+
         // --- 追従ジャンプ設定 ---
         this.jumpDelayTimer = 0;
         this.JUMP_DELAY = 0.2; // ジャンプ遅延時間
@@ -139,71 +154,75 @@ export class Player {
             return texture;
         };
 
-        const load = (key, path) => {
-            if (!path) return Promise.resolve(); // パスがない場合はスキップ
-            return this.assetManager.loadTexture(path).then(texture => {
+        const load = (key, path, onSuccess) => {
+            if (!path) return; // パスがない場合はスキップ
+
+            this.assetManager.loadTexture(path, (texture) => {
                 setupTexture(texture);
-                const aspect = texture.image.width / texture.image.height;
-                this.textures[key] = { texture, aspect };
-            }).catch(err => console.error(`[Player] Failed to load ${key}:`, err));
+                // 画像ロード完了後にアスペクト比を計算
+                if (texture.image) {
+                    const aspect = texture.image.width / texture.image.height;
+                    this.textures[key] = { texture, aspect };
+
+                    // 初期テクスチャならアスペクト比を適用
+                    if (key === 'stand' && !this.initialTextureLoaded) {
+                        this.initialTextureLoaded = true;
+                        this.setTexture('stand');
+                    }
+
+                    if (onSuccess) onSuccess(texture, aspect);
+                }
+            });
         };
 
-        const promises = [
-            load('stand', this.texturePath),
-            load('jump', this.jumpTexturePath)
+        const paths = [
+            { key: 'stand', path: this.texturePath },
+            { key: 'jump', path: this.jumpTexturePath }
         ];
 
-        // 武器テクスチャの読み込み
+        paths.forEach(p => load(p.key, p.path));
+
+        // 武器テクスチャの読み込み & 適用
         if (this.weaponTexturePath) {
-            promises.push(load('weapon', this.weaponTexturePath));
+            load('weapon', this.weaponTexturePath, (texture, aspect) => {
+                if (this.swordMesh) {
+                    this.swordMesh.material.map = texture;
+                    this.swordMesh.material.transparent = true;
+                    this.swordMesh.material.needsUpdate = true;
+                    // アスペクト比を反映（高さ2.0基準）
+                    // 元のGeometry Width 0.5, Height 2.0
+                    // Height 2.0 固定なら、Width = 2.0 * aspect
+                    // Scale X = (2.0 * aspect) / 0.5 = 4.0 * aspect
+                    this.swordMesh.scale.x = 4.0 * aspect;
+
+                    if (this.weaponType === 'sword') {
+                        // 剣(竹刀)の場合：持ち手(左端)をピボット(X=0)に合わせる
+                        // Mesh Width = 0.5 * scale.x -> Offset = Width / 2
+                        this.swordMesh.position.set(0.25 * this.swordMesh.scale.x, 0, 0);
+                    } else {
+                        // 弓などの場合：中心をピボット(X=0, Y=0)に合わせる
+                        this.swordMesh.position.set(0, 0, 0);
+                    }
+                }
+            });
         }
         if (this.arrowTexturePath) {
-            promises.push(load('arrow', this.arrowTexturePath));
+            load('arrow', this.arrowTexturePath);
         }
 
         // 歩行テクスチャの読み込み
         if (this.walkTexturePaths && this.walkTexturePaths.length > 0) {
             this.walkTexturePaths.forEach((path, index) => {
-                promises.push(load(`walk${index + 1}`, path));
+                load(`walk${index + 1}`, path);
             });
         }
 
-        Promise.all(promises).then(() => {
-            // 初期テクスチャ適用
-            this.setTexture('stand');
-
-            // 武器テクスチャ適用
-            if (this.textures['weapon'] && this.swordMesh) {
-                this.swordMesh.material.map = this.textures['weapon'].texture;
-                this.swordMesh.material.transparent = true;
-                this.swordMesh.material.needsUpdate = true;
-
-                // アスペクト比を反映（高さ2.0基準）
-                const aspect = this.textures['weapon'].aspect;
-                this.swordMesh.scale.x = aspect; // Plane(0.5, 2.0)の初期幅0.5を基準にする場合は少し計算が必要だが、ここではScaleで調整
-                // ただし、元のGeometryが(0.5, 2.0)なのでアスペクト比が0.25。
-                // 画像のアスペクト比に合わせて幅を調整するほうが自然。
-                // ここでは単純にMapを割り当てるに留めるか、形状合わせを行うか。
-                // 形状合わせを行う: Height 2.0 固定なら、Width = 2.0 * aspect
-                // 元のGeometry Width 0.5。Scale X = (2.0 * aspect) / 0.5 = 4.0 * aspect
-                // アスペクト比を反映
-                this.swordMesh.scale.x = 4.0 * aspect;
-
-                if (this.weaponType === 'sword') {
-                    // 剣(竹刀)の場合：持ち手(左端)をピボット(X=0)に合わせる
-                    // Mesh Width = 0.5 * scale.x -> Offset = Width / 2
-                    this.swordMesh.position.set(0.25 * this.swordMesh.scale.x, 0, 0);
-                } else {
-                    // 弓などの場合：中心をピボット(X=0, Y=0)に合わせる
-                    this.swordMesh.position.set(0, 0, 0);
-                }
-            }
-
-            // マテリアル設定（初回のみ）
+        // マテリアル設定（初回のみ）
+        if (this.mesh && this.mesh.material) {
             this.mesh.material.transparent = true;
             this.mesh.material.alphaTest = 0.5;
             this.mesh.material.needsUpdate = true;
-        });
+        }
     }
 
     /**
@@ -414,31 +433,167 @@ export class Player {
             this.swordPivot.rotation.z = 0; // 水平に構える
             this.swordPivot.visible = true;
 
-            // 1秒経過でチャージ完了エフェクト
-            if (this.aimDuration >= 1.0 && !this.chargeEffectTriggered) {
-                this.chargeEffectTriggered = true;
-                this.showChargeEffect();
-            }
+            // チャージ完了エフェクト (1.0秒で最大)
+            // if (this.aimDuration >= 1.0 && !this.chargeEffectTriggered) {
+            //     this.chargeEffectTriggered = true;
+            //     this.showChargeEffect();
+            // }
+
+            // トラジェクトリは構え開始から常に表示
+            this.updateTrajectory();
+
+        } else {
+            // 構えていないときはトラジェクトリを消す
+            this.hideTrajectory();
         }
 
         // Update Charge Effect Animation
-        if (this.chargeEffectMesh) {
-            this.chargeEffectTimer += deltaTime;
-            if (this.chargeEffectTimer < 0.5) {
-                const s = 1.0 + this.chargeEffectTimer * 2.0; // Scale up
-                this.chargeEffectMesh.scale.set(s, s, s);
-                this.chargeEffectMesh.material.opacity = 1.0 - (this.chargeEffectTimer / 0.5); // Fade out
-            } else {
-                this.removeChargeEffect();
+        // if (this.chargeEffectMesh) {
+        //     this.chargeEffectTimer += deltaTime;
+        //     if (this.chargeEffectTimer < 0.5) {
+        //         const s = 1.0 + this.chargeEffectTimer * 2.0; // Scale up
+        //         this.chargeEffectMesh.scale.set(s, s, s);
+        //         this.chargeEffectMesh.material.opacity = 1.0 - (this.chargeEffectTimer / 0.5); // Fade out
+        //     } else {
+        //         this.removeChargeEffect();
+        //     }
+        // }
+    }
+
+    getChargePower() {
+        // 0.0 -> 1.0 in 1 second
+        const t = Math.min(Math.max(this.aimDuration, 0.2), 1.0); // Min 0.2 to avoid flop
+        return t;
+    }
+
+    updateTrajectory() {
+        const MAX_POINTS = 100;
+
+        // Initialize Line with Fixed Buffer
+        if (!this.trajectoryLine) {
+            const geometry = new THREE.BufferGeometry();
+            const positions = new Float32Array(MAX_POINTS * 3); // 100 points * 3 coords
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setDrawRange(0, 0); // Initially draw nothing
+
+            const material = new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 2 });
+            this.trajectoryLine = new THREE.Line(geometry, material);
+            this.trajectoryLine.frustumCulled = false; // Prevent culling issues with dynamic bounds
+            this.scene.add(this.trajectoryLine);
+        }
+
+        // Initialize Marker
+        if (!this.landingMarker) {
+            const markerGeo = new THREE.RingGeometry(0.2, 0.4, 16);
+            const markerMat = new THREE.MeshBasicMaterial({ color: 0xffff00, side: THREE.DoubleSide });
+            this.landingMarker = new THREE.Mesh(markerGeo, markerMat);
+            this.landingMarker.rotation.x = -Math.PI / 2; // Flat on ground
+            this.scene.add(this.landingMarker);
+        }
+
+        this.trajectoryLine.visible = true;
+        this.landingMarker.visible = false;
+
+        // 起点と初速の計算
+        const origin = this.container.position.clone();
+        origin.y += 2.25; // Center height
+
+        const facing = Math.sign(this.mesh.scale.x) || 1;
+        origin.x += facing * 1.0;
+
+        // Variable Force based on Aim Duration
+        const charge = this.getChargePower();
+
+
+        // Use shared helper for velocity calculation
+        const velocity = this.calculateArrowVelocity(charge, this.aimAngle, facing);
+        const gravity = 9.8 * 3.0; // Consider moving this to constant too if widely used
+
+        // Prepare to update buffer
+        const positions = this.trajectoryLine.geometry.attributes.position.array;
+        let pIndex = 0;
+        const addPoint = (x, y, z) => {
+            if (pIndex >= MAX_POINTS) return;
+            positions[pIndex * 3] = x;
+            positions[pIndex * 3 + 1] = y;
+            positions[pIndex * 3 + 2] = z;
+            pIndex++;
+        };
+
+        // Add Start Point
+        addPoint(origin.x, origin.y, origin.z);
+
+        let prevX = origin.x;
+        let prevY = origin.y;
+
+        const timeStep = 0.05;
+
+        for (let i = 1; i < MAX_POINTS; i++) {
+            const t = i * timeStep;
+
+            const x = origin.x + velocity.x * t;
+            const y = origin.y + velocity.y * t - 0.5 * gravity * t * t;
+            const z = origin.z;
+
+            // Ground Check
+            const groundH = this.world.getGroundHeight(x, z);
+            if (y < groundH) {
+                // Check if we hit a wall (Side collision)
+                // If the ground height at dest is HIGHER than our previous Y, we hit a vertical face.
+                if (groundH > prevY) {
+                    // Hit Wall - Stop at previous point (safe)
+                    addPoint(prevX, prevY, z);
+
+                    // Show Marker at wall face
+                    this.landingMarker.position.set(prevX, prevY, z);
+                    this.landingMarker.visible = true;
+
+                    break; // Stop
+                } else {
+                    // Landed on floor/top - Interpolate as before
+                    const dy = y - prevY;
+                    const ratio = (dy === 0) ? 0 : (groundH - prevY) / dy;
+                    const exactX = prevX + (x - prevX) * ratio;
+
+                    addPoint(exactX, groundH, z);
+
+                    // Show Marker
+                    this.landingMarker.position.set(exactX, groundH + 0.05, z);
+                    this.landingMarker.visible = true;
+
+                    break; // Stop
+                }
             }
+
+            addPoint(x, y, z);
+
+            prevX = x;
+            prevY = y;
+        }
+
+        // Update Geometry
+        this.trajectoryLine.geometry.setDrawRange(0, pIndex);
+        this.trajectoryLine.geometry.attributes.position.needsUpdate = true;
+        this.trajectoryLine.geometry.computeBoundingSphere(); // Optional but good practice
+    }
+
+    hideTrajectory() {
+        if (this.trajectoryLine) {
+            this.trajectoryLine.visible = false;
+        }
+        if (this.landingMarker) {
+            this.landingMarker.visible = false;
         }
     }
 
     startAim() {
         if (this.isAttacking || this.isAiming) return;
-        this.isAiming = true;
-        this.aimDuration = 0;
-        this.chargeEffectTriggered = false; // Reset trigger
+        this.isAttacking = false;
+        this.isAiming = true; // 弓構え状態
+        this.aimDuration = 0.0;
+        this.aimAngle = 0.0; // Aiming angle offset (Yaw)
+        this.chargeEffectTriggered = false;
+        this.isSeparated = false; // 単独行動モードフラグReset trigger
         // 構え音?
     }
 
@@ -498,10 +653,11 @@ export class Player {
     fireBow() {
         if (!this.isAiming) return;
 
-        // 1秒未満のチャージでは発射不可
-        if (this.aimDuration < 1.0) {
+        // Prevent spamming: Cancel shot if charge is less than 0.2s
+        if (this.aimDuration < 0.2) {
             this.isAiming = false;
             this.swordPivot.visible = false;
+            this.hideTrajectory();
             return;
         }
 
@@ -512,24 +668,56 @@ export class Player {
         if (this.onShoot && this.textures['arrow']) {
             const spawnPos = this.container.position.clone();
             spawnPos.y += 2.25; // Center height
-            // Offset slightly forward
-            // Check facing direction
+
             const facing = Math.sign(this.mesh.scale.x) || 1;
             spawnPos.x += facing * 1.0;
 
-            // Velocity: Parabola (Yamunari)
-            // Forward + Up
-            const force = 16.0; // Forward speed (Double of 8.0)
-            const upForce = 10.0; // Upward kick (Double of 5.0)
-            const vel = new THREE.Vector3(facing * force, upForce, 0);
+            const charge = this.getChargePower();
+
+            // Use shared helper
+            const vel = this.calculateArrowVelocity(charge, this.aimAngle, facing);
 
             this.onShoot(spawnPos, vel, this.textures['arrow'].texture);
 
             if (this.soundManager) {
-                this.soundManager.playSE('shoot') || this.soundManager.playSE('jump'); // Fallback
+                this.soundManager.playSE('shoot') || this.soundManager.playSE('jump');
             }
         }
     }
+
+    /**
+     * Calculate Arrow Velocity based on physics rules
+     * @param {number} charge - Charge level (0.0 to 1.0 + boost)
+     * @param {number} aimAngle - Current aim angle
+     * @param {number} facing - Direction (1 or -1)
+     * @returns {THREE.Vector3} Calculated velocity
+     */
+    calculateArrowVelocity(charge, aimAngle, facing) {
+        const force = this.BASE_FORCE * charge;
+        const upForce = this.UP_FORCE_BASE * charge;
+
+        // Apply Aim Axis (X-axis Only)
+        // aimAngle is inverted logic based on previous requirement implementation
+        const aimOffsetX = -aimAngle * this.AIM_SCALE;
+        let vX = (facing * force) + aimOffsetX;
+
+        // Clamp vX to Max Force
+        if (Math.abs(vX) > force) {
+            vX = Math.sign(vX) * force;
+        }
+
+        // Apply High Arc for Short Range
+        // If range (vX) is short, Arrow flies higher (vY increases).
+        const rangeRatio = (force > 0) ? Math.abs(vX) / force : 0;
+        const inverseRatio = 1.0 - rangeRatio;
+        const boostY = inverseRatio * 15.0; // Consider constant for 15.0
+
+        const vY = upForce + boostY;
+        const vZ = 0; // Constant depth
+
+        return new THREE.Vector3(vX, vY, vZ);
+    }
+
 
     /**
      * 入力処理
@@ -540,6 +728,12 @@ export class Player {
         // 1. ダッシュ入力判定
         this.processDashInput();
 
+        // Aiming Logic Override
+        if (this.isAiming) {
+            this.handleBowInput(deltaTime);
+            return;
+        }
+
         // 攻撃入力 (Bボタン) - 接地時かつ攻撃可能な場合のみ
         if (this.isGrounded && this.canAttack) {
             if (this.weaponType === 'sword') {
@@ -547,7 +741,7 @@ export class Player {
                     this.startAttack();
                 }
             } else if (this.weaponType === 'bow') {
-                if (this.inputManager.isDown('B')) {
+                if (this.inputManager.isJustPressed('B')) {
                     this.startAim();
                 }
                 if (this.inputManager.isJustReleased('B')) {
@@ -652,7 +846,7 @@ export class Player {
         // --- 1. 水平移動と壁当たり判定 ---
         const moveStep = this.velocity.clone().multiplyScalar(deltaTime);
         const currentFeetY = this.position.y;
-        const maxStepHeight = 0.3; // 壁登り制限（スイッチに乗れないように）
+        const maxStepHeight = 1.0; // 階段(0.75)を登れるように調整 (スイッチ等はisWallでガード)
         const maxLandingTolerance = 4.0; // 着地補正（高速落下時やすり抜け時の復帰用）
         const bodyRadius = 1.05;
 
@@ -717,7 +911,7 @@ export class Player {
         // --- 2. 接地判定と吸い付き処理 (Ground Snapping) ---
         // 5点サンプリングで最も高い地面を足場とする
         const getH = (ox, oz) => this.world.getGroundHeight(this.position.x + ox, this.position.z + oz);
-        const checkRadius = 0.1; // Reduced from bodyRadius * 0.8 to prevent climbing walls
+        const checkRadius = 0.9; // Increased from 0.1 to catch edges (prevent sinking on stairs)
 
         const floorHeight = Math.max(
             getH(0, 0),
@@ -770,19 +964,32 @@ export class Player {
             }
         }
 
-        // 奈落判定（リスポーン）
-        if (this.position.y < -30) {
+        // 接地しているなら、安全な足場として座標を記録
+        if (this.isGrounded) {
+            this.lastSafePosition.copy(this.position);
+        }
+
+        // 落下判定（リスポーン）
+        if (this.position.y < this.fallThreshold) {
             this.respawn();
         }
     }
 
-    /**
-     * リスポーン処理
-     */
     respawn() {
-        this.position.set(0, 0, 0);
+        this.position.copy(this.lastSafePosition);
+        this.position.y += 0.5; // 少し浮かせて埋まり防止
         this.velocity.set(0, 0, 0);
-        console.log("Respawned!");
+        this.isGrounded = false; // 空中開始
+
+        // 落下ダメージ
+        this.hp = Math.max(0, this.hp - 1);
+        console.log(`Player respawned. HP: ${this.hp}`);
+
+        // エフェクトや音があればここに追加
+        if (this.soundManager) {
+            this.soundManager.playSE('damage') || this.soundManager.playSE('jump');
+        }
+        console.log("Player respawned at safe position:", this.lastSafePosition);
     }
 
     /**
@@ -817,4 +1024,66 @@ export class Player {
             }
         }
     }
+
+    handleBowInput(deltaTime) {
+        // Cancel Aim if non-movement buttons are pressed
+        if (this.inputManager.isJustPressed('A') ||
+            this.inputManager.isJustPressed('L') ||
+            this.inputManager.isJustPressed('Switch') ||
+            this.inputManager.isJustPressed('Start') ||
+            this.inputManager.isJustPressed('Select')) {
+            this.cancelAim();
+            return;
+        }
+
+        if (this.inputManager.isDown('Left')) {
+            this.aimAngle += this.AIM_SENSITIVITY * deltaTime;
+        }
+        if (this.inputManager.isDown('Right')) {
+            this.aimAngle -= this.AIM_SENSITIVITY * deltaTime;
+        }
+
+        let facing = Math.sign(this.mesh.scale.x) || 1;
+
+        // Turn Around Logic
+        if (facing > 0) {
+            // Facing Right: Check if aiming past feet (High positive angle)
+            if (this.aimAngle > this.AIM_LIMIT) {
+                // Flip Left
+                this.mesh.scale.x = -Math.abs(this.mesh.scale.x);
+                this.aimAngle = -this.AIM_LIMIT; // Start at Left Feet
+                facing = -1;
+            }
+        } else {
+            // Facing Left: Check if aiming past feet (High negative angle)
+            if (this.aimAngle < -this.AIM_LIMIT) {
+                // Flip Right
+                this.mesh.scale.x = Math.abs(this.mesh.scale.x);
+                this.aimAngle = this.AIM_LIMIT; // Start at Right Feet
+                facing = 1;
+            }
+        }
+
+        // Standard Clamping
+        if (facing > 0) {
+            this.aimAngle = Math.max(0, Math.min(this.AIM_LIMIT, this.aimAngle));
+        } else {
+            this.aimAngle = Math.max(-this.AIM_LIMIT, Math.min(0, this.aimAngle));
+        }
+
+        if (this.inputManager.isJustReleased('B')) {
+            this.fireBow();
+        }
+    }
+
+    cancelAim() {
+        if (!this.isAiming) return;
+        this.isAiming = false;
+        this.swordPivot.visible = false;
+        this.hideTrajectory();
+        this.removeChargeEffect();
+        // Reset angle if desired, or keep last
+    }
+
+
 }

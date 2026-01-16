@@ -2,9 +2,11 @@ export class InputManager {
     constructor() {
         this.liveKeys = {}; // Updates immediately via events
         this.pressTimes = {}; // Track when keys were pressed
+        this.lastInputTime = performance.now();
 
         this.keys = {}; // Snapshot for current frame
         this.prevKeys = {}; // Snapshot from previous frame
+        this.suppressedActions = new Set(); // Actions to ignore until released
 
         // Default mapping
         this.defaultMapping = {
@@ -26,6 +28,7 @@ export class InputManager {
         window.addEventListener('keydown', (e) => {
             this.liveKeys[e.code] = true;
             this.liveKeys[e.key] = true; // Also track logical key
+            this.lastInputTime = performance.now();
         });
         window.addEventListener('keyup', (e) => {
             this.liveKeys[e.code] = false;
@@ -38,6 +41,24 @@ export class InputManager {
         this.keys = { ...this.liveKeys };
         this.pollGamepads();
         this.updatePressState();
+        this.updateSuppression();
+    }
+
+    updateSuppression() {
+        // If an action is suppressed, check if all mapped keys are released.
+        // If so, unsuppress it.
+        for (const action of this.suppressedActions) {
+            let isPressed = false;
+            for (const [code, mappedAction] of Object.entries(this.mapping)) {
+                if (mappedAction === action && (this.keys[code] || this.keys[this.getCodeFromKey(code)])) {
+                    isPressed = true;
+                    break;
+                }
+            }
+            if (!isPressed) {
+                this.suppressedActions.delete(action);
+            }
+        }
     }
 
     updatePressState() {
@@ -62,6 +83,7 @@ export class InputManager {
     }
 
     isDown(action) {
+        if (this.suppressedActions.has(action)) return false;
         // check all keys mapped to this action
         for (const [code, mappedAction] of Object.entries(this.mapping)) {
             if (mappedAction === action && (this.keys[code] || this.keys[this.getCodeFromKey(code)])) return true;
@@ -70,6 +92,7 @@ export class InputManager {
     }
 
     isJustPressed(action) {
+        if (this.suppressedActions.has(action)) return false;
         for (const [code, mappedAction] of Object.entries(this.mapping)) {
             if (mappedAction === action) {
                 // Check both raw code and processed key if needed, mostly code is enough
@@ -108,6 +131,10 @@ export class InputManager {
                 this.keys[code] = false;
             }
         }
+    }
+
+    suppressUntilRelease(action) {
+        this.suppressedActions.add(action);
     }
 
     // --- Key Config Methods ---
@@ -210,6 +237,8 @@ export class InputManager {
                 3: 'KeyE',
                 4: 'KeyQ',
                 5: 'KeyE',
+                6: 'KeyQ',  // LT -> same as LB (L1)
+                7: 'KeyE',  // RT -> same as RB (R1)
                 8: 'Escape',
                 9: 'Backspace',
                 12: 'ArrowUp',
@@ -222,6 +251,7 @@ export class InputManager {
             for (const [btnIndex, keyName] of Object.entries(buttonMap)) {
                 if (gp.buttons[btnIndex] && gp.buttons[btnIndex].pressed) {
                     this.keys[keyName] = true;
+                    this.lastInputTime = performance.now();
                 }
             }
 
@@ -229,10 +259,10 @@ export class InputManager {
             // Axis 0: Horizontal (-1 Left, 1 Right)
             // Axis 1: Vertical (-1 Up, 1 Down)
             const deadzone = 0.5;
-            if (gp.axes[0] < -deadzone) this.keys['ArrowLeft'] = true;
-            if (gp.axes[0] > deadzone) this.keys['ArrowRight'] = true;
-            if (gp.axes[1] < -deadzone) this.keys['ArrowUp'] = true;
-            if (gp.axes[1] > deadzone) this.keys['ArrowDown'] = true;
+            if (gp.axes[0] < -deadzone) { this.keys['ArrowLeft'] = true; this.lastInputTime = performance.now(); }
+            if (gp.axes[0] > deadzone) { this.keys['ArrowRight'] = true; this.lastInputTime = performance.now(); }
+            if (gp.axes[1] < -deadzone) { this.keys['ArrowUp'] = true; this.lastInputTime = performance.now(); }
+            if (gp.axes[1] > deadzone) { this.keys['ArrowDown'] = true; this.lastInputTime = performance.now(); }
         }
     }
 }

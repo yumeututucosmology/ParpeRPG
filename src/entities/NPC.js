@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export class NPC {
-    constructor(scene, world, position = new THREE.Vector3(0, 2.25, 0), assetManager, texturePath) {
+    constructor(scene, world, position = new THREE.Vector3(0, 2.25, 0), assetManager, texturePath, isStatic = false) {
         this.scene = scene;
         this.world = world;
         this.assetManager = assetManager;
@@ -13,7 +13,7 @@ export class NPC {
 
         if (texturePath) {
             // If texturePath is provided, create a sprite (Mob)
-            this.assetManager.loadTexture(texturePath).then(texture => {
+            this.assetManager.loadTexture(texturePath, (texture) => {
                 // Determine aspect ratio from texture
                 const aspect = texture.image.width / texture.image.height;
                 const displayHeight = 4.5; // Match Player height
@@ -54,6 +54,8 @@ export class NPC {
             this.mesh.add(board);
         }
 
+        this.isStatic = isStatic; // Add isStatic property
+
         // AI properties
         this.origin = position.clone(); // Spawn point as center of wander area
         this.wanderRadius = 5.0; // 10x10 area means +/- 5 from center
@@ -64,7 +66,9 @@ export class NPC {
         this.moveDirection = new THREE.Vector3(0, 0, 0);
 
         // Initialize first state duration
-        this.resetState();
+        if (!this.isStatic) {
+            this.resetState();
+        }
     }
 
     resetState() {
@@ -96,8 +100,8 @@ export class NPC {
             this.mesh.quaternion.copy(camera.quaternion);
         }
 
-        // AI Logic (Only if it's a mob/sprite)
-        if (this.sprite) {
+        // AI Logic (Only if it's a mob/sprite and not static)
+        if (this.sprite && !this.isStatic) {
             this.stateTimer -= deltaTime;
             if (this.stateTimer <= 0) {
                 this.resetState();
@@ -149,6 +153,22 @@ export class NPC {
     }
 
     /**
+     * Make NPC face towards a target position
+     * @param {THREE.Vector3} targetPos 
+     */
+    lookAt(targetPos) {
+        if (this.sprite) {
+            const dx = targetPos.x - this.mesh.position.x;
+            // 右(dx > 0)なら正、左(dx < 0)なら負にする。
+            if (dx > 0) {
+                this.sprite.scale.x = Math.abs(this.sprite.scale.x);
+            } else {
+                this.sprite.scale.x = -Math.abs(this.sprite.scale.x);
+            }
+        }
+    }
+
+    /**
      * 対話インタラクションのチェック
      * @param {Player} player - プレイヤー
      * @param {InputManager} inputManager - 入力マネージャー
@@ -163,15 +183,7 @@ export class NPC {
         // 2. 入力判定
         if (inputManager.isJustPressed('A')) {
             // スプライトがあればプレイヤーの方を向く
-            if (this.sprite) {
-                const dx = player.position.x - this.mesh.position.x;
-                // 右(dx > 0)なら正、左(dx < 0)なら負にする。
-                if (dx > 0) {
-                    this.sprite.scale.x = Math.abs(this.sprite.scale.x);
-                } else {
-                    this.sprite.scale.x = -Math.abs(this.sprite.scale.x);
-                }
-            }
+            this.lookAt(player.position);
 
             // メッセージ表示
             // メッセージ分岐

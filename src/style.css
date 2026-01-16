@@ -529,3 +529,205 @@ h2.marker-font::after {
     grid-template-columns: 1fr;
   }
 }
+
+/* --- HP Status Overlay --- */
+/* --- UI Container (Matches Game Canvas) --- */
+#ui-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: top left;
+  pointer-events: none;
+  z-index: 1000;
+  overflow: hidden;
+  /* Prevent spill outside game view */
+}
+
+/* --- HP Status Overlay --- */
+#status-overlay {
+  position: absolute;
+  /* Relative to #ui-container */
+  top: 20px;
+  left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  gap: 2rem;
+  z-index: 1500;
+  transition: opacity 0.5s ease-in-out;
+  pointer-events: none;
+  padding: 0 1rem;
+  box-sizing: border-box;
+}
+
+/* Override existing .hidden */
+#status-overlay.hidden {
+  display: flex !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.status-card {
+  background: rgba(255, 255, 255, 0.95);
+  padding: 10px 20px;
+  border-radius: 30px;
+  /* Pill shape */
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15);
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  border: 3px solid #ccc;
+  transform: rotate(-1deg);
+  flex-shrink: 0;
+}
+
+.status-card.reiko {
+  transform: rotate(1deg);
+}
+
+.status-card.akane {
+  border-color: #e74c3c;
+  color: #e74c3c;
+}
+
+.status-card.reiko {
+  border-color: #3498db;
+  color: #3498db;
+}
+
+.status-label {
+  font-family: var(--font-main);
+  font-weight: bold;
+  font-size: 1.2rem;
+  color: inherit;
+  /* Use card color */
+  border-right: 2px solid #ddd;
+  padding-right: 15px;
+}
+
+.stats-group {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.stat-container {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Inter', sans-serif;
+  font-weight: bold;
+  font-size: 1.3rem;
+  color: #2c3e50;
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+}
+
+.star-icon {
+  color: #f1c40f;
+  /* Yellow */
+  filter: drop-shadow(0 2px 2px rgba(243, 156, 18, 0.3));
+}
+
+.stat-text {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+}
+
+.stat-text span:first-child {
+  font-size: 1.4rem;
+}
+
+.stat-text span:last-child {
+  font-size: 1.0rem;
+  opacity: 0.6;
+}
+
+.status-card.akane .heart-icon {
+  color: #e74c3c;
+  filter: drop-shadow(0 2px 2px rgba(231, 76, 60, 0.3));
+}
+
+.status-card.reiko .heart-icon {
+  color: #3498db;
+  filter: drop-shadow(0 2px 2px rgba(52, 152, 219, 0.3));
+}
+
+.status-card.gem-card {
+  border-color: #9b59b6;
+  /* Purple/Amethyst */
+  color: #9b59b6;
+  gap: 10px;
+  transform: rotate(0deg);
+  /* Straight */
+  margin-left: 20px;
+  /* Spacer from others */
+}
+
+.diamond-icon {
+  color: #00cec9;
+  /* Cyan */
+  filter: drop-shadow(0 2px 2px rgba(0, 206, 201, 0.3));
+  width: 28px;
+  height: 28px;
+}
+
+.gem-text {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Inter', sans-serif;
+  font-weight: bold;
+  font-size: 1.4rem;
+  color: #2c3e50;
+}
+
+.x-mark {
+  font-size: 1.0rem;
+  color: #95a5a6;
+  margin-top: 2px;
+}
+
+/* Responsive Adjustments */
+@media (max-width: 600px) {
+  #status-overlay {
+    gap: 0.5rem;
+    top: 10px;
+    flex-direction: row;
+  }
+
+  .status-card {
+    padding: 8px 16px;
+    gap: 10px;
+    border-width: 2px;
+  }
+
+  .stats-group {
+    gap: 10px;
+  }
+
+  .stat-container {
+    font-size: 1.0rem;
+    gap: 4px;
+  }
+
+  .stat-text span:first-child {
+    font-size: 1.1rem;
+  }
+
+  .status-label {
+    font-size: 0.9rem;
+    padding-right: 8px;
+  }
+
+  .icon {
+    width: 18px;
+    height: 18px;
+  }
+}
