@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PaperRPG Game</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+        }
+
+        canvas {
+            display: block;
+        }
+    </style>
+  <script type="module" crossorigin src="/ParpeRPG/assets/main-BJsUGnmN.js"></script>
+  <link rel="stylesheet" crossorigin href="/ParpeRPG/assets/main-BzIl05kl.css">
+</head>
+
+<body>
+    <div id="ui-container">
+        <!-- Fade Transition Overlay -->
+        <div id="fade-overlay"></div>
+        <!-- Status Overlay (Initially Hidden) -->
+        <div id="status-overlay" class="hidden">
+            <!-- Akane (P1) -->
+            <div class="status-card akane">
+                <span class="status-label">AKANE</span>
+                <div class="stats-group">
+                    <div class="stat-container">
+                        <!-- Heart Icon SVG -->
+                        <svg class="icon heart-icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path
+                                d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                        </svg>
+                        <div class="stat-text">
+                            <span id="hp-val-akane">--</span><span>/</span><span id="hp-max-akane">--</span>
+                        </div>
+                    </div>
+                    <div class="stat-container">
+                        <!-- Star Icon SVG (MP) -->
+                        <svg class="icon star-icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path
+                                d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+                        </svg>
+                        <div class="stat-text">
+                            <span id="mp-val-akane">--</span><span>/</span><span id="mp-max-akane">--</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Reiko (P2) -->
+            <div class="status-card reiko">
+                <span class="status-label">REIKO</span>
+                <div class="stats-group">
+                    <div class="stat-container">
+                        <svg class="icon heart-icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path
+                                d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                        </svg>
+                        <div class="stat-text">
+                            <span id="hp-val-reiko">--</span><span>/</span><span id="hp-max-reiko">--</span>
+                        </div>
+                    </div>
+                    <div class="stat-container">
+                        <svg class="icon star-icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path
+                                d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+                        </svg>
+                        <div class="stat-text">
+                            <span id="mp-val-reiko">--</span><span>/</span><span id="mp-max-reiko">--</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gems -->
+            <div class="status-card gem-card">
+                <!-- Diamond Icon SVG -->
+                <svg class="icon diamond-icon" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M6 2l-3.5 6L12 22l9.5-14L18 2H6z" />
+                </svg>
+                <div class="gem-text">
+                    <span class="x-mark">x</span>
+                    <span id="gem-count">0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>
