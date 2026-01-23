@@ -105,58 +105,14 @@ class Game {
         const lookTarget = this.player.position.clone().add(lookOffset);
         this.renderSystem.camera.lookAt(lookTarget);
 
-        // NPC配置 (Signboard)
-        this.npc = new NPC(this.renderSystem.scene, this.world, new THREE.Vector3(15, 0, 15), this.assetManager);
-
-        // アイテム管理
+        // Initialize Items Array
         this.items = [];
-        const potion = new ItemEntity(
-            this.renderSystem.scene,
-            new THREE.Vector3(43, 0, 15), // Right of Blue Switch (40, 0, 15)
-            this.assetManager,
-            getAssetPath('assets/potion.png'),
-            'ポーション'
-        );
-        this.items.push(potion);
 
-        // Initialize UI Layout
-        this.updateUILayout();
-        window.addEventListener('resize', () => {
-            this.renderSystem.onResize();
-            this.updateUILayout();
-        });
-
-        // Mob配置 (Character near Signboard)
-        this.mob = new NPC(this.renderSystem.scene, this.world, new THREE.Vector3(12, 0, 15), this.assetManager, getAssetPath('assets/mob.png'));
-
-        // 看板の当たり判定を追加 (幅3m, 奥行2m, 高さ20m: ジャンプ等による乗り越え・めり込みを完全に防止)
-        // プレイヤーが乗り越えられない高さに設定
-        this.world.addObstacle(15, 15, 3.0, 2.0, 20.0);
-
-        // Switches
-        // Floor Switch (X=30, Z=15) - Red (Initial: Up/Wall)
-        this.switch = new Switch(this.renderSystem.scene, new THREE.Vector3(30, 0, 15), this.soundManager, 0xff0000); // Red
-        this.switchCollider = this.world.addObstacle(30, 15, 1.6, 1.6, 1.4, true); // isWall=true
-
-        // Blue Switch (X=40, Z=15) - Blue (Initial: Down/Floor)
-        this.blueSwitch = new Switch(this.renderSystem.scene, new THREE.Vector3(40, 0, 15), this.soundManager, 0x0000ff); // Blue
-        this.blueSwitch.setPressed(true); // Initially pressed
-        this.blueSwitchCollider = this.world.addObstacle(40, 15, 1.6, 1.6, 0.2, false); // isWall=false, Height 0.2
-
-        // GemBlock (X=-10, Z=15)
-        this.gemBlock = new GemBlock(this.renderSystem.scene, this.world, new THREE.Vector3(-10, 0, 15), this.soundManager);
-
-        // New Character (Left of GemBlock)
-        this.newChar = new NPC(
-            this.renderSystem.scene,
-            this.world,
-            new THREE.Vector3(-14, 0, 15),
-            this.assetManager,
-            getAssetPath('assets/witch.png'),
-            true // isStatic: true (Don't move)
-        );
+        // Load Default Map Entities
+        this.loadMapEntities('default');
 
         // タイマー・アニメーション関連
+
         this.clock = new THREE.Clock();
         this.cameraTransitionTimer = 0.0;
 
@@ -173,6 +129,10 @@ class Game {
 
         this.hasPurchased = false;
         this.inputSuppressionTimer = 0; // Prevent accidental input after menu close
+
+        // Transition Overlay
+        this.fadeOverlay = document.getElementById('fade-overlay');
+        this.isTransitioning = false;
     }
 
     /**
@@ -359,37 +319,39 @@ class Game {
         this.renderSystem.updateLightPosition(this.player.position);
 
         this.players.forEach(p => p.updateBillboard(this.renderSystem.camera));
-        this.npc.update(this.renderSystem.camera, deltaTime);
+        if (this.npc) this.npc.update(this.renderSystem.camera, deltaTime);
         if (this.newChar) this.newChar.update(this.renderSystem.camera, deltaTime);
-        this.mob.update(this.renderSystem.camera, deltaTime);
+        if (this.mob) this.mob.update(this.renderSystem.camera, deltaTime);
         // --- Switch Logic (Seesaw) ---
         // Red activation -> Blue Release
-        if (this.switch.update(this.players, this.projectiles)) {
-            // If Red gets pressed (from Up to Down)
-            if (this.blueSwitch.isPressed) {
-                this.blueSwitch.release(); // Blue goes Up
+        if (this.switch && this.blueSwitch) {
+            if (this.switch.update(this.players, this.projectiles)) {
+                // If Red gets pressed (from Up to Down)
+                if (this.blueSwitch.isPressed) {
+                    this.blueSwitch.release(); // Blue goes Up
 
-                // Update Colliders
-                this.switchCollider.height = 0.2;
-                this.switchCollider.isWall = false;
+                    // Update Colliders
+                    this.switchCollider.height = 0.2;
+                    this.switchCollider.isWall = false;
 
-                this.blueSwitchCollider.height = 1.4;
-                this.blueSwitchCollider.isWall = true;
+                    this.blueSwitchCollider.height = 1.4;
+                    this.blueSwitchCollider.isWall = true;
+                }
             }
-        }
 
-        // Blue activation -> Red Release
-        if (this.blueSwitch.update(this.players, this.projectiles)) {
-            // If Blue gets pressed (from Up to Down)
-            if (this.switch.isPressed) {
-                this.switch.release(); // Red goes Up
+            // Blue activation -> Red Release
+            if (this.blueSwitch.update(this.players, this.projectiles)) {
+                // If Blue gets pressed (from Up to Down)
+                if (this.switch.isPressed) {
+                    this.switch.release(); // Red goes Up
 
-                // Update Colliders
-                this.blueSwitchCollider.height = 0.2;
-                this.blueSwitchCollider.isWall = false;
+                    // Update Colliders
+                    this.blueSwitchCollider.height = 0.2;
+                    this.blueSwitchCollider.isWall = false;
 
-                this.switchCollider.height = 1.4;
-                this.switchCollider.isWall = true;
+                    this.switchCollider.height = 1.4;
+                    this.switchCollider.isWall = true;
+                }
             }
         }
 
@@ -469,32 +431,53 @@ class Game {
             this.separationModeSwitched = false;
         }
 
+        // Check Portals
+        if (this.world.portals) {
+            this.world.portals.forEach(portal => {
+                const dist = this.player.position.distanceTo(new THREE.Vector3(portal.x, 0, portal.z)); // Ignore Y for now or check strictly
+                // Actually portals handle Y implicitly via proximity? 
+                // Let's use 2D distance for ease or 3D if portal has y. World.js used x, z.
+                const dx = this.player.position.x - portal.x;
+                const dz = this.player.position.z - portal.z;
+                const dist2D = Math.sqrt(dx * dx + dz * dz);
+
+                if (dist2D < portal.radius) {
+                    // Trigger Transition
+                    this.transitionToMap(portal.targetMap, portal.targetPos);
+                }
+            });
+        }
+
         // 看板とのインタラクション判定
-        const dist = this.player.position.distanceTo(this.npc.mesh.position);
-        if (dist < 3.0 && this.inputManager.isJustPressed('A')) {
-            // 正面判定
-            const npcPos = this.npc.mesh.position;
-            const playerPos = this.player.position;
-            // NPCの向き(0,0,1)に対して、プレイヤーがどちらにいるか
-            // ここでは簡易的に「プレイヤーが看板の正面(Z軸プラス方向)にいるか」ではなく
-            // 「プレイヤーから見て看板が正面にあるか」の判定を行うべきだが、
-            // 元のロジックは dot(forward, toPlayer) > 0.5 なので
-            // 「看板の前方ベクトル」と「看板からプレイヤーへのベクトル」の内積。
-            // つまり「看板の前にプレイヤーがいる（後ろではない）」ことを判定している。
+        if (this.npc) {
+            const dist = this.player.position.distanceTo(this.npc.mesh.position);
+            if (dist < 3.0 && this.inputManager.isJustPressed('A')) {
+                // 正面判定
+                const npcPos = this.npc.mesh.position;
+                const playerPos = this.player.position;
+                // NPCの向き(0,0,1)に対して、プレイヤーがどちらにいるか
+                // ここでは簡易的に「プレイヤーが看板の正面(Z軸プラス方向)にいるか」ではなく
+                // 「プレイヤーから見て看板が正面にあるか」の判定を行うべきだが、
+                // 元のロジックは dot(forward, toPlayer) > 0.5 なので
+                // 「看板の前方ベクトル」と「看板からプレイヤーへのベクトル」の内積。
+                // つまり「看板の前にプレイヤーがいる（後ろではない）」ことを判定している。
 
-            const forward = new THREE.Vector3(0, 0, 1);
-            const toPlayer = playerPos.clone().sub(npcPos).normalize();
-            const dot = forward.dot(toPlayer);
+                const forward = new THREE.Vector3(0, 0, 1);
+                const toPlayer = playerPos.clone().sub(npcPos).normalize();
+                const dot = forward.dot(toPlayer);
 
-            if (dot > 0.5) {
-                this.messageSystem.show("弓の操作をできるようにしました\nアイテムを使えるようにしました\n商人を配置しました");
-                this.soundManager.playSE('select');
-                this.inputManager.consumeAction('A'); // ジャンプ暴発防止
+                if (dot > 0.5) {
+                    this.messageSystem.show("弓の操作をできるようにしました\nアイテムを使えるようにしました\n商人を配置しました");
+                    this.soundManager.playSE('select');
+                    this.inputManager.consumeAction('A'); // ジャンプ暴発防止
+                }
             }
         }
 
         // Mobとのインタラクション判定
-        this.mob.checkInteraction(this.player, this.inputManager, this.messageSystem, this.soundManager, this.isSeparated, this.activePlayerIndex);
+        if (this.mob) {
+            this.mob.checkInteraction(this.player, this.inputManager, this.messageSystem, this.soundManager, this.isSeparated, this.activePlayerIndex);
+        }
 
         // Witch Interaction (Shop)
         if (this.newChar) {
@@ -704,6 +687,172 @@ class Game {
             uiContainer.style.transform = `scale(${scale})`;
             uiContainer.style.left = `${left}px`;
             uiContainer.style.top = `${top}px`;
+        }
+    }
+
+    getAssetPath(path) {
+        const baseUrl = import.meta.env.BASE_URL; // e.g. '/RPG/' or './'
+        // Remove leading './' if present
+        const cleanPath = path.startsWith('./') ? path.substring(2) : path;
+        return baseUrl + cleanPath;
+    }
+
+    /**
+     * Handle map transition with fade effect
+     */
+    transitionToMap(mapType, startPos) {
+        if (this.isTransitioning) return;
+        this.isTransitioning = true;
+        console.log(`[Game] Starting transition to ${mapType}...`);
+
+        // 1. Fade Out (to Black)
+        if (this.fadeOverlay) {
+            this.fadeOverlay.classList.add('fade-active');
+        }
+
+        // 2. Wait for Fade, then Load Map
+        setTimeout(() => {
+            this.loadMap(mapType, startPos);
+
+            // 3. Wait a bit while black (optional loading time simulation / smoothness)
+            setTimeout(() => {
+                // 4. Fade In (from Black)
+                if (this.fadeOverlay) {
+                    this.fadeOverlay.classList.remove('fade-active');
+                }
+
+                // 5. Release Lock after fade in completes
+                setTimeout(() => {
+                    this.isTransitioning = false;
+                    console.log("[Game] Transition complete.");
+                }, 1000); // Wait for opacity transition (1.0s)
+
+            }, 500); // Holod black for 0.5s
+
+        }, 1000); // Wait for initial fade out (1.0s)
+    }
+
+    loadMap(mapType, startPos) {
+        // Clear Entities
+        // Remove old entities from scene
+        if (this.npc) { this.renderSystem.scene.remove(this.npc.mesh); this.npc = null; }
+        if (this.mob) { this.renderSystem.scene.remove(this.mob.mesh); this.mob = null; }
+        if (this.newChar) { this.renderSystem.scene.remove(this.newChar.mesh); this.newChar = null; }
+        if (this.gemBlock) {
+            this.renderSystem.scene.remove(this.gemBlock.mesh); // GemBlock usually adds itself
+            this.gemBlock = null;
+        }
+        if (this.switch) { this.renderSystem.scene.remove(this.switch.container); this.switch = null; }
+        if (this.blueSwitch) { this.renderSystem.scene.remove(this.blueSwitch.container); this.blueSwitch = null; }
+
+        this.activePlayerIndex = 0;
+        this.player = this.players[0];
+
+        // Clear Items
+        this.items.forEach(item => {
+            if (!item.isCollected) {
+                // ItemEntity destructor? we can just remove group
+                this.renderSystem.scene.remove(item.mesh);
+            }
+        });
+        this.items = [];
+
+        // Re-generate World
+        this.world.generate(mapType);
+
+        // Load new entities
+        this.loadMapEntities(mapType);
+
+        // Teleport Players
+        // Offset p2 slightly
+        this.players[0].position.copy(startPos);
+        this.players[0].velocity.set(0, 0, 0);
+
+        const p2Pos = startPos.clone();
+        p2Pos.x -= 2.0;
+        this.players[1].position.copy(p2Pos);
+        this.players[1].velocity.set(0, 0, 0);
+
+        // Reset Camera
+        const offset = new THREE.Vector3(0, 12, 30);
+        this.renderSystem.camera.position.copy(startPos.clone().add(offset));
+
+        console.log(`[Game] Loaded Map: ${mapType}`);
+        // this.messageSystem.show(`Map: ${mapType.toUpperCase()}`);
+    }
+
+    loadMapEntities(mapType) {
+        // Initializes entities specific to the map
+
+        // Common UI layout update?
+        this.updateUILayout();
+        window.addEventListener('resize', () => {
+            this.renderSystem.onResize();
+            this.updateUILayout();
+        });
+
+        if (mapType === 'default') {
+            // NPC配置 (Signboard)
+            this.npc = new NPC(this.renderSystem.scene, this.world, new THREE.Vector3(15, 0, 15), this.assetManager);
+
+            // アイテム管理
+            const potion = new ItemEntity(
+                this.renderSystem.scene,
+                new THREE.Vector3(43, 0, 15),
+                this.assetManager,
+                this.getAssetPath('assets/potion.png'),
+                'ポーション'
+            );
+            this.items.push(potion);
+
+            // Mob配置
+            this.mob = new NPC(this.renderSystem.scene, this.world, new THREE.Vector3(12, 0, 15), this.assetManager, this.getAssetPath('assets/mob.png'));
+
+            // 看板の当たり判定
+            this.world.addObstacle(15, 15, 3.0, 2.0, 20.0);
+
+            // Switches
+            this.switch = new Switch(this.renderSystem.scene, new THREE.Vector3(30, 0, 15), this.soundManager, 0xff0000); // Red
+            this.switchCollider = this.world.addObstacle(30, 15, 1.6, 1.6, 1.4, true);
+
+            this.blueSwitch = new Switch(this.renderSystem.scene, new THREE.Vector3(40, 0, 15), this.soundManager, 0x0000ff); // Blue
+            this.blueSwitch.setPressed(true);
+            this.blueSwitchCollider = this.world.addObstacle(40, 15, 1.6, 1.6, 0.2, false);
+
+            // GemBlock
+            this.gemBlock = new GemBlock(this.renderSystem.scene, this.world, new THREE.Vector3(-10, 0, 15), this.soundManager);
+
+            // New Character (Witch)
+            this.newChar = new NPC(
+                this.renderSystem.scene,
+                this.world,
+                new THREE.Vector3(-14, 0, 15),
+                this.assetManager,
+                this.getAssetPath('assets/witch.png'),
+                true
+            );
+        } else if (mapType === 'green') {
+            // Green Map Entiites
+
+            // Switches (Seesaw)
+            // Red Switch at (10, 0, 0)
+            this.switch = new Switch(this.renderSystem.scene, new THREE.Vector3(10, 0, 0), this.soundManager, 0xff0000);
+            this.switchCollider = this.world.addObstacle(10, 0, 1.6, 1.6, 1.4, true);
+
+            // Blue Switch at (20, 0, 0)
+            this.blueSwitch = new Switch(this.renderSystem.scene, new THREE.Vector3(20, 0, 0), this.soundManager, 0x0000ff);
+            this.blueSwitch.setPressed(true); // Initially pressed
+            this.blueSwitchCollider = this.world.addObstacle(20, 0, 1.6, 1.6, 0.2, false);
+
+            // Let's add a Potion
+            const potion = new ItemEntity(
+                this.renderSystem.scene,
+                new THREE.Vector3(0, 0, 0),
+                this.assetManager,
+                this.getAssetPath('assets/potion.png'),
+                'ポーション'
+            );
+            this.items.push(potion);
         }
     }
 }

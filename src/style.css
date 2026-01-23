@@ -731,3 +731,21 @@ h2.marker-font::after {
     height: 18px;
   }
 }
+/* --- Fade Transition Overlay --- */
+#fade-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: black;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 2000;
+    transition: opacity 1.0s ease-in-out;
+}
+
+#fade-overlay.fade-active {
+    opacity: 1;
+    pointer-events: auto;
+}
